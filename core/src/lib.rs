@@ -22,6 +22,7 @@ use crate::link::Link;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -58,6 +59,8 @@ impl Resolved {
 struct Resolver {
     api: InnerTube,
     cache: Mutex<HashMap<String, (Instant, Arc<Resolved>)>>,
+    /// User option, off by default: retry refused videos as an embedded player.
+    age_bypass: AtomicBool,
 }
 
 impl Resolver {
@@ -116,6 +119,7 @@ impl Resolver {
         }
 
         let lifetime = match &playback {
+            Some(p) if p.partial => 30,
             Some(p) => p.expires_in.saturating_sub(600).clamp(60, 3600),
             None => 15,
         };
@@ -135,14 +139,25 @@ impl Resolver {
         Ok(resolved)
     }
 
+    fn set_age_bypass(&self, enabled: bool) {
+        if self.age_bypass.swap(enabled, Ordering::Relaxed) != enabled {
+            self.cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        }
+    }
+
     /// Walks the client list until one returns URLs that really download.
     #[allow(clippy::type_complexity)]
     fn streams(&self, id: &str) -> std::result::Result<(Value, video::Playback), (Option<Value>, String)> {
         let mut refused = None;
         let mut reason = String::new();
         // URLs that serve the beginning of a file but not its end.
-        let mut partial = None;
-        for (attempt, client) in clients::PLAYER_CLIENTS.iter().enumerate() {
+        let mut partial: Option<(Value, video::Playback)> = None;
+        let embedded: &[clients::Client] = if self.age_bypass.load(Ordering::Relaxed) {
+            clients::EMBEDDED_CLIENTS
+        } else {
+            &[]
+        };
+        for (attempt, client) in clients::PLAYER_CLIENTS.iter().chain(embedded).enumerate() {
             let player = match self.api.player(client, id) {
                 Ok(p) => p,
                 Err(e) => {
@@ -154,6 +169,7 @@ impl Resolver {
                 }
             };
             if let Some(e) = video::playability_error(&player) {
+                // Embedded players fail with their own, less helpful, messages.
                 if reason.is_empty() {
                     reason = e;
                 }
@@ -165,26 +181,32 @@ impl Resolver {
                 }
                 continue;
             }
-            let playback = video::playback(&player, client.user_agent);
-            let usable = match playback.streams.first() {
-                Some(s) => self.api.http.get_bytes_range(&s.url, client.user_agent, 0, 1).is_ok(),
-                None => playback.hls.is_some(),
+            let mut playback = video::playback(&player, client.user_agent);
+            let probes = probes(&playback.streams);
+            let answers = |s: &video::Stream, start: u64, end: u64| {
+                self.api
+                    .http
+                    .get_bytes_range(&s.url, client.user_agent, start, end)
+                    .is_ok()
+            };
+            let usable = if probes.is_empty() {
+                playback.hls.is_some()
+            } else {
+                probes.iter().any(|s| answers(s, 0, 1))
             };
             if usable {
                 // Gated URLs answer the first bytes and then 403, which players only
-                // discover after opening. Prefer a client whose URLs reach the end.
-                let complete = playback.streams.first().is_none_or(|s| {
-                    s.size < 2
-                        || self
-                            .api
-                            .http
-                            .get_bytes_range(&s.url, client.user_agent, s.size - 2, s.size - 1)
-                            .is_ok()
-                });
-                if complete {
+                // discover minutes later. Prefer a client whose URLs reach the end.
+                if probes.iter().all(|s| s.size < 2 || answers(s, s.size - 2, s.size - 1)) {
                     return Ok((player, playback));
                 }
-                partial.get_or_insert((player, playback));
+                playback.partial = true;
+                match &mut partial {
+                    None => partial = Some((player, playback)),
+                    // YouTube's own manifest is not gated the same way: keep one around.
+                    Some((_, first)) if first.hls.is_none() => first.hls = playback.hls,
+                    Some(_) => {}
+                }
                 continue;
             }
             reason = "YouTube rejected the stream URLs".into();
@@ -193,6 +215,20 @@ impl Resolver {
         // Nothing better: partly working URLs still beat an error.
         partial.ok_or((refused, reason))
     }
+}
+
+/// The streams players are most likely to open: the best video, the best H.264 video
+/// and the best AAC audio. Each one can be gated separately.
+fn probes(streams: &[video::Stream]) -> Vec<&video::Stream> {
+    let mut out: Vec<&video::Stream> = streams.first().into_iter().collect();
+    let h264 = streams.iter().find(|s| s.has_video && s.codecs.starts_with("avc1"));
+    let aac = streams.iter().find(|s| !s.has_video && s.container == "mp4");
+    for s in h264.into_iter().chain(aac) {
+        if !out.iter().any(|o| o.url == s.url) {
+            out.push(s);
+        }
+    }
+    out
 }
 
 pub struct Engine {
@@ -217,6 +253,7 @@ impl Engine {
         let resolver = Arc::new(Resolver {
             api: InnerTube::new(http.clone()),
             cache: Mutex::default(),
+            age_bypass: AtomicBool::new(false),
         });
         let for_downloads = resolver.clone();
         let downloads = download::Manager::new(
@@ -257,6 +294,9 @@ impl Engine {
         match arg(req, "method") {
             "configure" => {
                 api.set_locale(arg(req, "language"), arg(req, "country"));
+                if let Some(enabled) = req["age_bypass"].as_bool() {
+                    self.resolver.set_age_bypass(enabled);
+                }
                 Ok(json!(true))
             }
             "suggest" => Ok(json!(api.suggest(required(req, "query")?)?)),
@@ -342,6 +382,9 @@ impl Engine {
         let audio_key = Some(arg(req, "audio_key")).filter(|k| !k.is_empty());
         let audio_only = req["audio_only"].as_bool().unwrap_or(false);
         let mode = arg(req, "mode");
+        // Media goes through the local server, which fixes headers and renews URLs.
+        // Only for platforms that keep the app running next to the player.
+        let relay = req["relay"].as_bool().unwrap_or(false) && !resolved.info.is_live;
         let title = resolved.info.title.clone();
         let reply = |url: String, subtitles: Vec<Value>| {
             Ok(json!({
@@ -360,9 +403,14 @@ impl Engine {
             let stream = resolved
                 .stream(key)
                 .ok_or_else(|| Error::Unavailable("stream not available".into()))?;
+            if relay {
+                return reply(self.relay_file(&resolved, &stream)?, self.subtitle_links(playback)?);
+            }
             return reply(stream.url, self.subtitle_links(playback)?);
         }
-        if mode == "manifest" || (resolved.info.is_live && playback.hls.is_some()) {
+        // Gated streams stop after a few minutes; the manifest, when there is one, does not.
+        let gated = playback.partial && playback.hls.is_some();
+        if mode == "manifest" || gated || (resolved.info.is_live && playback.hls.is_some()) {
             let url = playback
                 .hls
                 .clone()
@@ -383,7 +431,11 @@ impl Engine {
         if audios.is_empty() || (videos.is_empty() && !audio_only) {
             // Nothing to assemble a playlist from: fall back to the best single file.
             let single = playback.streams.iter().find(|s| s.has_video && s.has_audio);
-            let url = single.map(|s| s.url.clone()).or_else(|| playback.hls.clone());
+            let url = match single {
+                Some(s) if relay => Some(self.relay_file(&resolved, s)?),
+                Some(s) => Some(s.url.clone()),
+                None => playback.hls.clone(),
+            };
             let url = url.ok_or_else(|| Error::Unavailable("no compatible streams".into()))?;
             return reply(url, self.subtitle_links(playback)?);
         }
@@ -407,8 +459,37 @@ impl Engine {
             tracks,
             subtitles,
             duration: resolved.info.duration_seconds,
+            relay: relay.then(|| self.renewer(&resolved.info.id)),
         });
         reply(format!("{base}master.m3u8"), links(&base, &names))
+    }
+
+    /// Asks YouTube again when a relayed URL stops working.
+    fn renewer(&self, id: &str) -> server::Renew {
+        let (resolver, id) = (self.resolver.clone(), id.to_string());
+        Box::new(move |key| {
+            let fresh = resolver.resolve(&id, true)?;
+            let stream = fresh
+                .stream(key)
+                .ok_or_else(|| Error::Unavailable("stream not available".into()))?;
+            Ok((stream.url, fresh.user_agent(), stream.size))
+        })
+    }
+
+    /// One stream as a plain local file URL, the form every player understands.
+    fn relay_file(&self, resolved: &Resolved, stream: &video::Stream) -> Result<String> {
+        let extension = match (stream.has_video, stream.container.as_str()) {
+            (false, "mp4") => "m4a",
+            (_, container) => container,
+        };
+        let base = self.server()?.publish(server::Session {
+            master: None,
+            tracks: vec![server::Track::direct(stream, resolved.user_agent())],
+            subtitles: Vec::new(),
+            duration: resolved.info.duration_seconds,
+            relay: Some(self.renewer(&resolved.info.id)),
+        });
+        Ok(format!("{base}r/0.{extension}"))
     }
 
     fn subtitle_links(&self, playback: &video::Playback) -> Result<Vec<Value>> {
@@ -422,6 +503,7 @@ impl Engine {
             tracks: Vec::new(),
             subtitles,
             duration: 0,
+            relay: None,
         });
         Ok(links(&base, &names))
     }
@@ -489,6 +571,7 @@ impl Engine {
                 tracks,
                 subtitles,
                 duration: record.duration_seconds,
+                relay: None,
             });
             playlist = format!("{base}master.m3u8");
         }
@@ -534,6 +617,7 @@ fn describe(resolved: &Resolved) -> Value {
         "info": resolved.info,
         "streams": streams,
         "subtitles": resolved.subtitles(),
+        "partial": resolved.playback.as_ref().is_some_and(|p| p.partial && p.hls.is_none()),
         "has_manifest": resolved.playback.as_ref().is_some_and(|p| p.hls.is_some()),
         "error": resolved.error,
     })

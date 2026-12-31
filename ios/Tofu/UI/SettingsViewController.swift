@@ -121,6 +121,11 @@ final class SettingsViewController: UITableViewController {
             .toggle(t("Сохранять описание", "Save description"), Settings.description) { Settings.description = $0 },
             .toggle(t("Спрашивать в сотовой сети", "Ask on cellular"), Settings.warnCellular) { Settings.warnCellular = $0 },
         ]
+        let ageRows: [Row] = [
+            .toggle(t("Пробовать открывать 18+", "Try to open 18+ videos"), Settings.ageBypass) { [weak self] enabled in
+                if enabled { self?.confirmAdult() } else { self?.setAgeBypass(false) }
+            },
+        ]
         let searchRows: [Row] = [
             pick(t("Фильтр по умолчанию", "Default filter"), "magnifyingglass", filters.map { $0.0 },
                  Settings.searchFilter,
@@ -150,11 +155,30 @@ final class SettingsViewController: UITableViewController {
             (t("Загрузки", "Downloads"),
              t("«В одно касание» скачивает сразу по этим настройкам, без окна выбора.",
                "One tap download uses these settings without asking."), downloadRows),
+            (t("Ограничения 18+", "Age restriction"),
+             t("Через встроенный плеер YouTube. Срабатывает не для всех видео.",
+               "Uses YouTube's embedded player. Does not work for every video."), ageRows),
             (t("Поиск", "Search"), "", searchRows),
             (t("Контент YouTube", "YouTube content"), "", contentRows),
             (t("О приложении", "About"), "Tofu \(version)", aboutRows),
         ]
         tableView.reloadData()
+    }
+
+    private func setAgeBypass(_ enabled: Bool) {
+        Settings.ageBypass = enabled
+        Settings.applyLocale()
+        rebuild()
+    }
+
+    private func confirmAdult() {
+        let alert = UIAlertController(
+            title: t("Вам есть 18 лет?", "Are you 18 or older?"), message: nil, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: t("Нет", "No"), style: .cancel) { [weak self] _ in self?.rebuild() })
+        alert.addAction(UIAlertAction(title: t("Да", "Yes"), style: .default) { [weak self] _ in
+            self?.setAgeBypass(true)
+        })
+        present(alert, animated: true)
     }
 
     private func confirmReset() {

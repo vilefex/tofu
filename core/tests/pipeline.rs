@@ -163,6 +163,7 @@ fn mux_hls_and_resume() {
             SubtitleSource::File(srt),
         )],
         duration: 8,
+        relay: None,
     });
     let master = format!("{base}master.m3u8");
     let found = codecs(&master);
@@ -210,6 +211,7 @@ fn mux_hls_and_resume() {
         tracks: vec![Track::file(big).unwrap()],
         subtitles: vec![],
         duration: 20,
+        relay: None,
     });
     let url = format!("{base}f/0");
     let target = dir.join("copy.mp4");
@@ -234,6 +236,91 @@ fn mux_hls_and_resume() {
     let progress = AtomicU64::new(0);
     download::fetch(&http, &source, &refresh, 0, &target, &cancel, &progress).unwrap();
     assert_eq!(std::fs::read(&target).unwrap(), original);
+
+    // Relay: a dead URL is renewed, and the stream comes through byte for byte.
+    let upstream = format!("{url}.mp4");
+    let dead = |codecs: &str, has_video: bool| Stream {
+        url: format!("{base}f/7.mp4"),
+        container: "mp4".into(),
+        codecs: codecs.into(),
+        has_video,
+        has_audio: !has_video,
+        size,
+        ..Default::default()
+    };
+    let good = upstream.clone();
+    let relayed = server.publish(Session {
+        master: None,
+        tracks: vec![Track::direct(&dead("avc1.4d401f", true), "test")],
+        subtitles: vec![],
+        duration: 20,
+        relay: Some(Box::new(move |_| Ok((good.clone(), "test", size)))),
+    });
+    let file = format!("{relayed}r/0.mp4");
+    let got = http.get_bytes_range(&file, "player", 0, size - 1).unwrap();
+    assert!(got == original, "relayed {} of {} bytes", got.len(), original.len());
+    let middle = http.get_bytes_range(&file, "player", 3_000_000, 5_500_000).unwrap();
+    assert!(middle == original[3_000_000..=5_500_000]);
+    assert!(http.get_bytes_range(&file, "player", size, size + 1).is_err());
+    assert!(codecs(&file).contains("h264"));
+
+    // A refreshed URL pointing at a different file must not be spliced in.
+    let other = upstream.clone();
+    let relayed = server.publish(Session {
+        master: None,
+        tracks: vec![Track::direct(&dead("avc1.4d401f", true), "test")],
+        subtitles: vec![],
+        duration: 20,
+        relay: Some(Box::new(move |_| Ok((other.clone(), "test", size + 1)))),
+    });
+    assert!(http
+        .get_bytes_range(&format!("{relayed}r/0.mp4"), "player", 0, 9)
+        .is_err());
+
+    // Relayed adaptive playback: every playlist entry points at this server.
+    let sources = server.publish(Session {
+        master: None,
+        tracks: [&video, &audio_a]
+            .iter()
+            .map(|p| Track::file((*p).clone()).unwrap())
+            .collect(),
+        subtitles: vec![],
+        duration: 8,
+        relay: None,
+    });
+    let remote = |i: usize, path: &Path, codecs: &str, has_video: bool| {
+        let local = Track::file(path.to_path_buf()).unwrap();
+        Stream {
+            url: format!("{sources}f/{i}.mp4"),
+            size: std::fs::metadata(path).unwrap().len(),
+            init: Some(local.init),
+            index: Some(local.index),
+            width: 640,
+            height: 360,
+            ..dead(codecs, has_video)
+        }
+    };
+    let v = remote(0, &video, "avc1.4d401e", true);
+    let a = remote(1, &audio_a, "mp4a.40.2", false);
+    let relayed = server.publish(Session {
+        master: Some(hls::master(&[&v], &[&a], &[])),
+        tracks: [&v, &a].iter().map(|s| Track::remote(s, "test").unwrap()).collect(),
+        subtitles: vec![],
+        duration: 8,
+        relay: Some(Box::new(|_| Err(tofu_core::error::Error::Cancelled))),
+    });
+    let playlist = http.get_text(&format!("{relayed}m/0.m3u8"), &[]).unwrap();
+    assert!(
+        playlist.contains(&format!("{relayed}r/0.mp4")) && !playlist.contains("/f/"),
+        "{playlist}"
+    );
+    let master = format!("{relayed}master.m3u8");
+    run(
+        "ffmpeg",
+        &[
+            "-v", "error", "-i", &master, "-map", "0:v", "-map", "0:a", "-f", "null", "-",
+        ],
+    );
 
     std::fs::remove_dir_all(dir).unwrap();
 }

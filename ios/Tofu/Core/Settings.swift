@@ -63,6 +63,11 @@ enum Settings {
         get { value("warnCellular", true) }
         set { save("warnCellular", newValue) }
     }
+    /// Off by default; turned on only after the user confirms being an adult.
+    static var ageBypass: Bool {
+        get { value("ageBypass", false) }
+        set { save("ageBypass", newValue) }
+    }
     static var searchFilter: String {
         get { value("searchFilter", "all") }
         set { save("searchFilter", newValue) }
@@ -92,6 +97,7 @@ enum Settings {
         Core.request("configure", [
             "language": language.isEmpty ? locale.languageCode ?? "en" : language,
             "country": country.isEmpty ? locale.regionCode ?? "US" : country,
+            "age_bypass": ageBypass,
         ]) { _ in }
     }
 

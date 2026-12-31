@@ -87,6 +87,8 @@ pub struct Playback {
     /// User agent that must be used to fetch the stream URLs.
     pub user_agent: &'static str,
     pub expires_in: u64,
+    /// No client gave URLs that reach the end of the file.
+    pub partial: bool,
 }
 
 pub fn playability_error(player: &Value) -> Option<String> {
@@ -136,6 +138,7 @@ pub fn playback(player: &Value, user_agent: &'static str) -> Playback {
         hls: data["hlsManifestUrl"].as_str().map(str::to_string),
         user_agent,
         expires_in: num(data.get("expiresInSeconds")),
+        partial: false,
     }
 }
 

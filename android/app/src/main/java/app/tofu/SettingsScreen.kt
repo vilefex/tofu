@@ -47,6 +47,26 @@ class SettingsScreen(activity: MainActivity) : Screen(activity) {
             ) { Settings.deviceAudio = it }
         }
 
+        Group(activity, body, t("Совместимость", "Compatibility")).apply {
+            switch(
+                t("Поток через приложение", "Stream through the app"), Settings.relay,
+                t(
+                    "Для плееров, которые не открывают видео или обрывают его. Tofu должен работать в фоне",
+                    "For players that fail to open or cut off videos. Tofu must keep running",
+                ),
+            ) { Settings.relay = it }
+        }
+
+        Group(activity, body, t("Ограничения 18+", "Age restriction")).apply {
+            switch(
+                t("Пробовать открывать 18+", "Try to open 18+ videos"), Settings.ageBypass,
+                t(
+                    "Через встроенный плеер YouTube. Срабатывает не для всех видео",
+                    "Uses YouTube's embedded player. Does not work for every video",
+                ),
+            ) { enabled -> if (enabled) confirmAdult() else setAgeBypass(false) }
+        }
+
         Group(activity, body, t("Загрузки", "Downloads")).apply {
             row(t("Качество загрузки", "Download quality"), Settings.qualityName(Settings.downloadQuality),
                 icon = R.drawable.ic_download) {
@@ -118,6 +138,21 @@ class SettingsScreen(activity: MainActivity) : Screen(activity) {
         view.removeAllViews()
         view.addView(body)
         view.post { view.scrollY = scroll }
+    }
+
+    private fun setAgeBypass(enabled: Boolean) {
+        Settings.ageBypass = enabled
+        Settings.applyLocale()
+        render()
+    }
+
+    private fun confirmAdult() {
+        AlertDialog.Builder(activity)
+            .setMessage(t("Вам есть 18 лет?", "Are you 18 or older?"))
+            .setNegativeButton(t("Нет", "No")) { _, _ -> render() }
+            .setPositiveButton(t("Да", "Yes")) { _, _ -> setAgeBypass(true) }
+            .setOnCancelListener { render() }
+            .show()
     }
 
     private fun choosePlayer() {

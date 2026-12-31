@@ -18,11 +18,13 @@ class VideoScreen(activity: MainActivity, private val id: String) : Screen(activ
     private var rendered = ""
 
     /** The settings that change what this screen shows. */
-    private fun appearance() = "${Settings.watchQuality} ${Settings.oneTap}"
+    private fun appearance() = "${Settings.watchQuality} ${Settings.oneTap} ${Settings.ageBypass}"
 
     override fun onShow() {
         val video = loaded ?: return
         if (rendered == appearance()) return
+        // The age option changes which streams YouTube hands out.
+        if (rendered.substringAfterLast(' ') != Settings.ageBypass.toString()) return load(true)
         body.removeAllViews()
         render(video)
     }
@@ -81,6 +83,13 @@ class VideoScreen(activity: MainActivity, private val id: String) : Screen(activ
             body.add(activity.label(t("Потоки недоступны: ", "Streams unavailable: ") + error, color = DANGER), margin = 8)
             body.add(activity.button(t("Повторить", "Retry"), icon = R.drawable.ic_refresh) { load(true) })
         } else {
+            if (video.optBoolean("partial")) {
+                body.add(activity.label(
+                    t("YouTube отдаёт только начало этого видео. Нажмите «Повторить» или смените сеть.",
+                        "YouTube only serves the beginning of this video. Retry or switch networks."),
+                    color = DANGER), margin = 8)
+                body.add(activity.button(t("Повторить", "Retry"), icon = R.drawable.ic_refresh) { load(true) })
+            }
             val quality = Settings.qualityName(Settings.watchQuality)
             body.add(activity.button(t("Смотреть · ", "Watch · ") + quality, primary = true, icon = R.drawable.ic_play) {
                 watch(title, streams)
@@ -215,7 +224,8 @@ class VideoScreen(activity: MainActivity, private val id: String) : Screen(activ
 
     private fun export(title: String, vararg args: Pair<String, Any?>, copy: Boolean = false, ask: Boolean = false) {
         activity.toast(t("Готовлю поток…", "Preparing stream…"))
-        Core.request("export", "id" to id, *args) { result ->
+        // A copied link must keep working without the app, so it is never relayed.
+        Core.request("export", "id" to id, "relay" to (Settings.relay && !copy), *args) { result ->
             result.onSuccess {
                 val export = it as JSONObject
                 if (copy) {

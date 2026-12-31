@@ -18,13 +18,18 @@ final class VideoViewController: UIViewController {
     private var rendered = ""
 
     /// The settings that change what this screen shows.
-    private var appearance: String { "\(Settings.watchQuality) \(Settings.oneTap)" }
+    private var appearance: String { "\(Settings.watchQuality) \(Settings.oneTap) \(Settings.ageBypass)" }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         if let video = loaded, rendered != appearance {
-            clear()
-            render(video)
+            // The age option changes which streams YouTube hands out.
+            if !rendered.hasSuffix(" \(Settings.ageBypass)") {
+                load(refresh: true)
+            } else {
+                clear()
+                render(video)
+            }
         }
     }
 
@@ -167,6 +172,12 @@ final class VideoViewController: UIViewController {
                 self?.startDownload(["thumbnail": true, "description": true])
             }
         } else {
+            if video.bool("partial") {
+                label(t("YouTube отдаёт только начало этого видео. Нажмите «Повторить» или смените сеть.",
+                        "YouTube only serves the beginning of this video. Retry or switch networks."),
+                      .callout, .systemRed)
+                button(t("Повторить", "Retry"), icon: "arrow.clockwise") { [weak self] _ in self?.load(refresh: true) }
+            }
             let watchTitle = t("Смотреть · ", "Watch · ") + Settings.qualityName(Settings.watchQuality)
             button(watchTitle, icon: "play.fill", primary: true) { [weak self] view in
                 self?.watch(name, streams, view)

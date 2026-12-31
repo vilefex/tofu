@@ -62,6 +62,14 @@ object Settings {
     var warnMetered: Boolean
         get() = bool("warn_metered", true)
         set(value) = put("warn_metered", value)
+    /** Media goes through the app: players need no special headers and URLs are renewed. */
+    var relay: Boolean
+        get() = bool("relay", true)
+        set(value) = put("relay", value)
+    /** Off by default; turned on only after the user confirms being an adult. */
+    var ageBypass: Boolean
+        get() = bool("age_bypass", false)
+        set(value) = put("age_bypass", value)
     var searchFilter: String
         get() = prefs.getString("search_filter", "all").orEmpty()
         set(value) = put("search_filter", value)
@@ -85,6 +93,7 @@ object Settings {
             "configure",
             "language" to language.ifEmpty { locale.language },
             "country" to country.ifEmpty { locale.country.ifEmpty { "US" } },
+            "age_bypass" to ageBypass,
         ) {}
     }
 

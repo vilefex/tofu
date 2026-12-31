@@ -50,8 +50,12 @@ Optional iOS signing: `IOS_CERTIFICATE_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS
   `core/src/clients.rs`; update it when streams stop resolving.
 - YouTube may answer "Sign in to confirm you're not a bot" (common for VPN and data centre
   addresses). Details remain visible; streams do not. Signing in is not supported.
-- Private, members-only and age-restricted videos are not available.
+- Private and members-only videos are not available.
 - Merging needs MP4 video (H.264/AV1) with AAC audio; WebM tracks are saved separately.
+- Android relays media through the app by default (Settings → Compatibility), so players need
+  no special headers and expired URLs are renewed mid-playback. iOS cannot: it suspends the app.
+- The "18+" option (off by default) retries refused videos as YouTube's embedded player. Most
+  age-restricted videos still require a signed-in account, which is not supported.
 - The local playlist lives inside the app. iOS suspends it about 30 s after you switch to the
   player: playback continues, but a rendition not loaded by then may need a re-open.
 - iOS pauses downloads in the background; interrupted ones resume when you return.

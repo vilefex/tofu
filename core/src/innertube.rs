@@ -69,6 +69,9 @@ impl InnerTube {
             headers.push(("X-Goog-Visitor-Id", visitor.as_str()));
         }
         body["context"] = json!({ "client": ctx });
+        if client.embed {
+            body["context"]["thirdParty"] = json!({ "embedUrl": "https://www.reddit.com/" });
+        }
         let response = self
             .http
             .post_json(&format!("{API}{endpoint}?prettyPrint=false"), &headers, &body)?;
