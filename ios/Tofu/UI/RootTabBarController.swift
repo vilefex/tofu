@@ -5,6 +5,7 @@ final class RootTabBarController: UITabBarController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        UINavigationBar.appearance().prefersLargeTitles = true
         func tab(_ controller: UIViewController, _ title: String, _ icon: String) -> UINavigationController {
             controller.title = title
             let navigation = UINavigationController(rootViewController: controller)
@@ -15,6 +16,7 @@ final class RootTabBarController: UITabBarController {
             tab(SearchViewController(), t("Поиск", "Search"), "magnifyingglass"),
             tab(link, t("Ссылка", "Link"), "link"),
             tab(DownloadsViewController(), t("Загрузки", "Downloads"), "arrow.down.circle"),
+            tab(SettingsViewController(), t("Настройки", "Settings"), "gearshape"),
         ]
     }
 

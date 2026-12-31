@@ -63,6 +63,24 @@ final class RemoteImageView: UIImageView {
     }
 }
 
+/// The standard filled or tinted iOS button with an SF Symbol.
+func actionButton(_ title: String, icon: String, primary: Bool = false, action: @escaping (UIView) -> Void) -> UIButton {
+    var style: UIButton.Configuration = primary ? .filled() : .gray()
+    style.title = title
+    style.image = UIImage(systemName: icon)
+    style.imagePadding = 8
+    style.cornerStyle = .large
+    style.titleAlignment = .center
+    style.baseForegroundColor = primary ? .black : .systemOrange
+    if primary { style.baseBackgroundColor = .systemOrange }
+    let button = UIButton(configuration: style)
+    button.heightAnchor.constraint(greaterThanOrEqualToConstant: 50).isActive = true
+    button.addAction(UIAction { [weak button] _ in
+        if let button = button { action(button) }
+    }, for: .touchUpInside)
+    return button
+}
+
 extension UIViewController {
     func alert(_ message: String, title: String? = nil) {
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)

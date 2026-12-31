@@ -14,6 +14,20 @@ final class VideoViewController: UIViewController {
 
     required init?(coder: NSCoder) { nil }
 
+    private var loaded: JSON?
+    private var rendered = ""
+
+    /// The settings that change what this screen shows.
+    private var appearance: String { "\(Settings.watchQuality) \(Settings.oneTap)" }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if let video = loaded, rendered != appearance {
+            clear()
+            render(video)
+        }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
@@ -38,6 +52,7 @@ final class VideoViewController: UIViewController {
     }
 
     private func load(refresh: Bool) {
+        loaded = nil
         clear()
         let spinner = UIActivityIndicatorView(style: .large)
         spinner.startAnimating()
@@ -49,7 +64,7 @@ final class VideoViewController: UIViewController {
             case .success(let value): self.render(value as? JSON ?? [:])
             case .failure(let error):
                 self.label(error.localizedDescription, .body, .secondaryLabel)
-                self.button(t("Повторить", "Retry")) { [weak self] _ in self?.load(refresh: true) }
+                self.button(t("Повторить", "Retry"), icon: "arrow.clockwise") { [weak self] _ in self?.load(refresh: true) }
             }
         }
     }
@@ -69,19 +84,52 @@ final class VideoViewController: UIViewController {
         return label
     }
 
-    private func button(_ title: String, primary: Bool = false, action: @escaping (UIView) -> Void) {
-        let button = UIButton(type: .system)
-        button.setTitle(title, for: .normal)
-        button.titleLabel?.font = .preferredFont(forTextStyle: .headline)
-        button.backgroundColor = primary ? .systemOrange : .secondarySystemBackground
-        if primary { button.setTitleColor(.black, for: .normal) }
-        button.layer.cornerRadius = 10
-        button.heightAnchor.constraint(equalToConstant: 46).isActive = true
-        button.addAction(UIAction { _ in action(button) }, for: .touchUpInside)
-        stack.addArrangedSubview(button)
+    private func button(_ title: String, icon: String, primary: Bool = false, action: @escaping (UIView) -> Void) {
+        stack.addArrangedSubview(actionButton(title, icon: icon, primary: primary, action: action))
+    }
+
+    /// Plays with the quality and audio track from the settings.
+    private func watch(_ name: String, _ streams: [JSON], _ source: UIView, ask: Bool = false) {
+        let audio = Settings.pickAudio(streams)?.str("key") ?? ""
+        let quality = Settings.watchQuality
+        if quality == Settings.audio {
+            return export(name, ["mode": "adaptive", "audio_only": true, "audio_key": audio], source, ask: ask)
+        }
+        let video = quality == Settings.auto ? nil : Settings.pickVideo(streams, limit: quality)
+        if let video = video, video.bool("has_audio") {
+            export(name, ["mode": "direct", "video_key": video.str("key")], source, ask: ask)
+        } else {
+            export(name, ["mode": "adaptive", "video_key": video?.str("key") ?? "", "audio_key": audio], source, ask: ask)
+        }
+    }
+
+    private func chooseDownload(_ streams: [JSON], _ subtitles: [JSON]) {
+        let options = DownloadOptionsViewController(streams: streams, subtitles: subtitles) { [weak self] args in
+            self?.startDownload(args)
+        }
+        present(UINavigationController(rootViewController: options), animated: true)
+    }
+
+    /// Everything comes from the settings.
+    private func quickDownload(_ streams: [JSON], _ subtitles: [JSON]) {
+        let subtitle = Settings.subtitles ? Settings.pickSubtitle(subtitles) : nil
+        var args: JSON = [
+            "audio_keys": [Settings.pickAudio(streams)?.str("key")].compactMap { $0 },
+            "subtitles": [subtitle].compactMap { $0 }.map { ["lang": $0.str("lang"), "auto": $0.bool("auto")] as JSON },
+            "merge": Settings.merge,
+            "sub_format": Settings.vtt ? "vtt" : "srt",
+            "thumbnail": Settings.cover,
+            "description": Settings.description,
+        ]
+        if let video = Settings.pickVideo(streams, limit: Settings.downloadQuality) {
+            args["video_key"] = video.str("key")
+        }
+        startDownload(args)
     }
 
     private func render(_ video: JSON) {
+        loaded = video
+        rendered = appearance
         let info = video.object("info") ?? [:]
         let streams = video.list("streams")
         let subtitles = video.list("subtitles")
@@ -90,7 +138,8 @@ final class VideoViewController: UIViewController {
         let cover = RemoteImageView()
         cover.contentMode = .scaleAspectFill
         cover.clipsToBounds = true
-        cover.layer.cornerRadius = 12
+        cover.layer.cornerRadius = 16
+        cover.layer.cornerCurve = .continuous
         cover.backgroundColor = .secondarySystemBackground
         cover.heightAnchor.constraint(equalTo: cover.widthAnchor, multiplier: 9.0 / 16.0).isActive = true
         stack.addArrangedSubview(cover)
@@ -103,7 +152,7 @@ final class VideoViewController: UIViewController {
         let duration = info.bool("is_live") ? "● LIVE" : formatDuration(info.int("duration_seconds"))
         label([duration, views, published].filter { !$0.isEmpty }.joined(separator: " • "), .footnote, .secondaryLabel)
         if !info.str("author").isEmpty {
-            button(info.str("author")) { [weak self] _ in
+            button(info.str("author"), icon: "person.crop.circle") { [weak self] _ in
                 if !info.str("author_id").isEmpty {
                     self?.openItem(kind: "channel", id: info.str("author_id"), title: info.str("author"))
                 }
@@ -113,24 +162,34 @@ final class VideoViewController: UIViewController {
         let error = video.str("error")
         if !error.isEmpty {
             label(t("Потоки недоступны: ", "Streams unavailable: ") + error, .callout, .systemRed)
-            button(t("Повторить", "Retry")) { [weak self] _ in self?.load(refresh: true) }
-            button(t("Сохранить обложку и описание", "Save cover and description")) { [weak self] _ in
+            button(t("Повторить", "Retry"), icon: "arrow.clockwise") { [weak self] _ in self?.load(refresh: true) }
+            button(t("Сохранить обложку и описание", "Save cover and description"), icon: "arrow.down.circle") { [weak self] _ in
                 self?.startDownload(["thumbnail": true, "description": true])
             }
         } else {
-            button(t("▶  Смотреть (все качества)", "▶  Watch (all qualities)"), primary: true) { [weak self] view in
-                self?.export(name, ["mode": "adaptive"], view)
+            let watchTitle = t("Смотреть · ", "Watch · ") + Settings.qualityName(Settings.watchQuality)
+            button(watchTitle, icon: "play.fill", primary: true) { [weak self] view in
+                self?.watch(name, streams, view)
             }
-            button(t("Выбрать качество и дорожку", "Choose quality and audio")) { [weak self] view in
+            button(t("Другой плеер", "Other player"), icon: "play.rectangle.on.rectangle") { [weak self] view in
+                self?.watch(name, streams, view, ask: true)
+            }
+            button(t("Выбрать качество и дорожку", "Choose quality and audio"), icon: "slider.horizontal.3") { [weak self] view in
                 self?.chooseQuality(name, streams, video.bool("has_manifest"), view)
             }
-            button(t("⬇  Скачать", "⬇  Download"), primary: true) { [weak self] _ in
-                let options = DownloadOptionsViewController(streams: streams, subtitles: subtitles) { args in
-                    self?.startDownload(args)
+            button(t("Скачать", "Download"), icon: "arrow.down.circle.fill") { [weak self] _ in
+                if Settings.oneTap {
+                    self?.quickDownload(streams, subtitles)
+                } else {
+                    self?.chooseDownload(streams, subtitles)
                 }
-                self?.present(UINavigationController(rootViewController: options), animated: true)
             }
-            button(t("Ссылки на потоки", "Stream links")) { [weak self] view in
+            if Settings.oneTap {
+                button(t("Параметры загрузки", "Download options"), icon: "square.and.arrow.down") { [weak self] _ in
+                    self?.chooseDownload(streams, subtitles)
+                }
+            }
+            button(t("Ссылки на потоки", "Stream links"), icon: "list.bullet") { [weak self] view in
                 self?.choose(t("Отдельный поток", "Single stream"), streams.map { stream in
                     (describe(stream), {
                         let key = stream.bool("has_video") ? "video_key" : "audio_key"
@@ -139,7 +198,7 @@ final class VideoViewController: UIViewController {
                 }, from: view)
             }
         }
-        button(t("Копировать ссылку на видео", "Copy video link")) { [weak self] _ in
+        button(t("Копировать ссылку на видео", "Copy video link"), icon: "doc.on.doc") { [weak self] _ in
             UIPasteboard.general.string = self?.watchURL
         }
 
@@ -191,7 +250,7 @@ final class VideoViewController: UIViewController {
         choose(t("Качество", "Quality"), options, from: source)
     }
 
-    private func export(_ name: String, _ args: JSON, _ source: UIView) {
+    private func export(_ name: String, _ args: JSON, _ source: UIView, ask: Bool = false) {
         var request = args
         request["id"] = id
         Core.request("export", request) { [weak self] result in
@@ -200,7 +259,8 @@ final class VideoViewController: UIViewController {
             case .success(let value):
                 let export = value as? JSON ?? [:]
                 Players.present(
-                    from: self, url: export.str("url"), title: name, subtitles: export.list("subtitles"), source: source
+                    from: self, url: export.str("url"), title: name, subtitles: export.list("subtitles"), source: source,
+                    ask: ask
                 )
             case .failure(let error): self.alert(error.localizedDescription)
             }
@@ -208,6 +268,13 @@ final class VideoViewController: UIViewController {
     }
 
     private func startDownload(_ args: JSON) {
+        guard Settings.warnCellular && NetworkStatus.isExpensive else { return enqueue(args) }
+        choose(t("Вы в сотовой или лимитной сети", "You are on a cellular or metered network"), [
+            (t("Всё равно скачать", "Download anyway"), { [weak self] in self?.enqueue(args) }),
+        ])
+    }
+
+    private func enqueue(_ args: JSON) {
         var request = args
         request["id"] = id
         Core.request("download", request) { [weak self] result in

@@ -1,10 +1,13 @@
 package app.tofu
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
@@ -12,7 +15,6 @@ import android.util.LruCache
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -26,9 +28,16 @@ private val russian = Locale.getDefault().language in setOf("ru", "uk", "be", "k
 /** Two languages do not justify resource plumbing. */
 fun t(ru: String, en: String): String = if (russian) ru else en
 
-const val ACCENT = 0xFFF2C94C.toInt()
-const val SURFACE = 0xFF1D1F23.toInt()
-const val MUTED = 0xFF9AA0A6.toInt()
+// The iOS dark palette, so both apps look alike.
+const val BG = 0xFF000000.toInt()
+const val ACCENT = 0xFFFF9F0A.toInt()
+const val SURFACE = 0xFF1C1C1E.toInt()
+const val SURFACE_HIGH = 0xFF2C2C2E.toInt()
+const val SELECTED = 0xFF636366.toInt()
+const val SEPARATOR = 0xFF38383A.toInt()
+const val MUTED = 0xFF98989F.toInt()
+const val DANGER = 0xFFFF453A.toInt()
+const val GREEN = 0xFF30D158.toInt()
 const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
@@ -58,16 +67,57 @@ fun Context.label(text: CharSequence, size: Float = 14f, color: Int = -1, bold: 
         }
     }
 
-fun rounded(context: Context, color: Int) = GradientDrawable().apply {
+fun rounded(context: Context, color: Int, radius: Int = 12) = GradientDrawable().apply {
     setColor(color)
-    cornerRadius = context.dp(10).toFloat()
+    cornerRadius = context.dp(radius).toFloat()
 }
 
-fun Context.button(text: String, primary: Boolean = false, action: (View) -> Unit) = Button(this).apply {
-    this.text = text
-    isAllCaps = false
-    background = rounded(context, if (primary) ACCENT else SURFACE)
-    setTextColor(if (primary) 0xFF111214.toInt() else -1)
+/** Rounded background with a press highlight. */
+fun pressable(context: Context, color: Int, radius: Int = 12): Drawable = RippleDrawable(
+    ColorStateList.valueOf(0x30FFFFFF),
+    rounded(context, color, radius),
+    rounded(context, -1, radius),
+)
+
+fun Context.icon(resource: Int, color: Int = -1) = ImageView(this).apply {
+    setImageResource(resource)
+    imageTintList = ColorStateList.valueOf(color)
+    scaleType = ImageView.ScaleType.CENTER_INSIDE
+}
+
+/** A filled button with an optional icon. */
+fun Context.button(text: String, primary: Boolean = false, icon: Int = 0, action: (View) -> Unit) =
+    LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+        minimumHeight = dp(50)
+        setPadding(dp(16), dp(10), dp(16), dp(10))
+        background = pressable(context, if (primary) ACCENT else SURFACE, 14)
+        val color = if (primary) 0xFF000000.toInt() else ACCENT
+        if (icon != 0) {
+            addView(context.icon(icon, color), LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(8) })
+        }
+        addView(context.label(text, 16f, color, bold = true, lines = 2).apply { gravity = Gravity.CENTER })
+        contentDescription = text
+        isClickable = true
+        isFocusable = true
+        setOnClickListener(action)
+    }
+
+/** Compact square action: icon above a caption. */
+fun Context.tile(text: String, icon: Int, action: (View) -> Unit) = column().apply {
+    gravity = Gravity.CENTER
+    minimumHeight = dp(72)
+    setPadding(dp(4), dp(10), dp(4), dp(10))
+    background = pressable(context, SURFACE, 14)
+    addView(context.icon(icon, ACCENT), LinearLayout.LayoutParams(dp(24), dp(24)))
+    addView(context.label(text, 12f, lines = 2).apply {
+        gravity = Gravity.CENTER
+        setPadding(0, dp(4), 0, 0)
+    })
+    contentDescription = text
+    isClickable = true
+    isFocusable = true
     setOnClickListener(action)
 }
 

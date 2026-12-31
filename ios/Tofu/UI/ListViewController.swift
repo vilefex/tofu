@@ -5,13 +5,15 @@ final class ItemCell: UITableViewCell {
     private let title = UILabel()
     private let author = UILabel()
     private let details = UILabel()
+    private let badge = BadgeLabel()
     private var width: NSLayoutConstraint!
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         thumbnail.contentMode = .scaleAspectFill
         thumbnail.clipsToBounds = true
-        thumbnail.layer.cornerRadius = 8
+        thumbnail.layer.cornerRadius = 12
+        thumbnail.layer.cornerCurve = .continuous
         thumbnail.backgroundColor = .secondarySystemBackground
         title.font = .preferredFont(forTextStyle: .subheadline)
         title.numberOfLines = 2
@@ -28,6 +30,8 @@ final class ItemCell: UITableViewCell {
         row.alignment = .center
         row.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(row)
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(badge)
         width = thumbnail.widthAnchor.constraint(equalToConstant: 136)
         NSLayoutConstraint.activate([
             width,
@@ -36,6 +40,8 @@ final class ItemCell: UITableViewCell {
             row.trailingAnchor.constraint(equalTo: contentView.layoutMarginsGuide.trailingAnchor),
             row.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8),
             row.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -8),
+            badge.trailingAnchor.constraint(equalTo: thumbnail.trailingAnchor, constant: -5),
+            badge.bottomAnchor.constraint(equalTo: thumbnail.bottomAnchor, constant: -5),
         ])
     }
 
@@ -48,17 +54,36 @@ final class ItemCell: UITableViewCell {
         title.text = item.str("title")
         author.text = item.str("author")
         author.isHidden = item.str("author").isEmpty
-        let badge: String
         if item.bool("is_live") {
-            badge = "● LIVE"
+            badge.text = "● LIVE"
         } else if kind == "playlist" {
-            badge = t("Плейлист", "Playlist")
-        } else if kind == "channel" {
-            badge = t("Канал", "Channel")
+            badge.text = t("Плейлист", "Playlist")
         } else {
-            badge = item.str("duration")
+            badge.text = kind == "channel" ? "" : item.str("duration")
         }
-        details.text = [badge, item.str("details")].filter { !$0.isEmpty }.joined(separator: " • ")
+        badge.textColor = item.bool("is_live") ? .systemRed : .white
+        badge.isHidden = badge.text?.isEmpty ?? true
+        details.text = [kind == "channel" ? t("Канал", "Channel") : "", item.str("details")]
+            .filter { !$0.isEmpty }.joined(separator: " • ")
+    }
+}
+
+/// Duration over the corner of a thumbnail.
+private final class BadgeLabel: UILabel {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        font = .systemFont(ofSize: 11, weight: .semibold)
+        textAlignment = .center
+        backgroundColor = UIColor.black.withAlphaComponent(0.75)
+        layer.cornerRadius = 5
+        clipsToBounds = true
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var intrinsicContentSize: CGSize {
+        let size = super.intrinsicContentSize
+        return CGSize(width: size.width + 10, height: size.height + 3)
     }
 }
 

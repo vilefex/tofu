@@ -5,7 +5,6 @@ import android.os.Handler
 import android.os.Looper
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Locale
 import java.util.concurrent.Executors
 
 /** Bridge to the Rust core: JSON in, JSON out. */
@@ -17,10 +16,10 @@ object Core {
     private val main = Handler(Looper.getMainLooper())
 
     fun start(context: Context) {
+        Settings.init(context)
         System.loadLibrary("tofu")
         init(context.filesDir.absolutePath)
-        val locale = Locale.getDefault()
-        run("configure", "language" to locale.language, "country" to locale.country.ifEmpty { "US" })
+        Settings.applyLocale()
     }
 
     /** Blocking call; returns the `ok` value or throws with the core's message. */

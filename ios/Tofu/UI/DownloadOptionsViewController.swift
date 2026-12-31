@@ -10,7 +10,7 @@ final class DownloadOptionsViewController: UITableViewController {
     private var video: Int?
     private var audio = Set<Int>()
     private var subs = Set<Int>()
-    private var extras = Set<Int>([0])
+    private var extras = Set<Int>()
     private let extraNames = [
         t("Объединить видео и звук (MP4)", "Merge video and audio (MP4)"),
         t("Субтитры в VTT вместо SRT", "Subtitles as VTT instead of SRT"),
@@ -24,12 +24,20 @@ final class DownloadOptionsViewController: UITableViewController {
         self.subtitles = subtitles
         self.done = done
         super.init(style: .insetGrouped)
-        video = videos.firstIndex {
-            !$0.bool("has_audio") && $0.str("container") == "mp4" && $0.int("height") <= 1080
-        } ?? (videos.isEmpty ? nil : 0)
-        let preferred = audios.firstIndex { $0.str("container") == "mp4" && $0.bool("audio_default") && !$0.bool("drc") }
-            ?? audios.firstIndex { $0.str("container") == "mp4" && !$0.bool("drc") }
-        if let preferred = preferred { audio.insert(preferred) }
+        let index = { (list: [JSON], pick: JSON?) -> Int? in
+            guard let key = pick?.str("key") else { return nil }
+            return list.firstIndex { $0.str("key") == key }
+        }
+        video = index(videos, Settings.pickVideo(streams, limit: Settings.downloadQuality))
+        if let preferred = index(audios, Settings.pickAudio(streams)) { audio.insert(preferred) }
+        if Settings.subtitles, let pick = Settings.pickSubtitle(subtitles),
+           let found = subtitles.firstIndex(where: { $0.str("lang") == pick.str("lang") && $0.bool("auto") == pick.bool("auto") }) {
+            subs.insert(found)
+        }
+        extras = []
+        for (position, enabled) in [Settings.merge, Settings.vtt, Settings.cover, Settings.description].enumerated() where enabled {
+            extras.insert(position)
+        }
         title = t("Скачать", "Download")
     }
 

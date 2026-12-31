@@ -21,11 +21,8 @@ enum Core {
     static func start() {
         let support = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         _ = support.path.withCString { tofu_init($0) }
-        let locale = Locale.current
-        request("configure", [
-            "language": locale.languageCode ?? "en",
-            "country": locale.regionCode ?? "US",
-        ]) { _ in }
+        Settings.applyLocale()
+        NetworkStatus.start()
     }
 
     private static func run(_ method: String, _ args: JSON) throws -> Any {

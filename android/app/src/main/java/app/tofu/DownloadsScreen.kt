@@ -12,10 +12,12 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ProgressBar
 import org.json.JSONArray
@@ -25,11 +27,16 @@ import kotlin.concurrent.thread
 
 class DownloadsScreen(activity: MainActivity) : Screen(activity) {
     override val view = FrameLayout(activity)
+    override val title = t("Загрузки", "Downloads")
     private var records = listOf<JSONObject>()
     private val handler = Handler(Looper.getMainLooper())
     private var shown = false
-    private val empty = activity.label(t("Здесь появятся загрузки", "Downloads will appear here"), color = MUTED).apply {
-        setPadding(activity.dp(24), activity.dp(24), activity.dp(24), 0)
+    private val empty = activity.column(32).apply {
+        gravity = Gravity.CENTER
+        addView(activity.icon(R.drawable.ic_download, SEPARATOR), LinearLayout.LayoutParams(activity.dp(72), activity.dp(72)))
+        add(activity.label(t("Здесь появятся загрузки", "Downloads will appear here"), 16f, MUTED).apply {
+            gravity = Gravity.CENTER
+        }, margin = 12)
     }
 
     private val adapter = object : BaseAdapter() {
@@ -46,7 +53,7 @@ class DownloadsScreen(activity: MainActivity) : Screen(activity) {
     private val tick = Runnable { refresh() }
 
     init {
-        val list = ListView(activity)
+        val list = ListView(activity).apply { divider = null }
         list.adapter = adapter
         list.setOnItemClickListener { _, _, i, _ -> records.getOrNull(i)?.let(::actions) }
         view.addView(list)
@@ -90,29 +97,32 @@ class DownloadsScreen(activity: MainActivity) : Screen(activity) {
 
     private fun actions(record: JSONObject) {
         val id = record.str("id")
-        val labels = mutableListOf<String>()
-        val actions = mutableListOf<() -> Unit>()
-        fun add(label: String, action: () -> Unit) {
-            labels.add(label)
-            actions.add(action)
+        val choices = mutableListOf<Choice>()
+        fun add(label: String, icon: Int, danger: Boolean = false, action: () -> Unit) {
+            choices.add(Choice(label, icon, danger = danger, action = action))
         }
         val state = record.str("state")
         if (state == "done") {
-            add(t("Открыть в плеере", "Open in player")) { play(record) }
-            add(t("Открыть отдельный файл…", "Open a single file…")) { openFile(record) }
-            add(t("Сохранить на устройство", "Save to device")) { save(files(record)) }
-            add(t("Поделиться файлами", "Share files")) { share(files(record)) }
+            add(t("Открыть в плеере", "Open in player"), R.drawable.ic_play) { play(record) }
+            add(t("Открыть отдельный файл…", "Open a single file…"), R.drawable.ic_list) { openFile(record) }
+            add(t("Сохранить на устройство", "Save to device"), R.drawable.ic_download) { save(files(record)) }
+            add(t("Поделиться файлами", "Share files"), R.drawable.ic_copy) { share(files(record)) }
         }
-        if (state == "running" || state == "queued") add(t("Отменить", "Cancel")) { command("cancel", id) }
-        if (state == "failed" || state == "cancelled") add(t("Повторить", "Retry")) { command("retry", id) }
-        add(t("Открыть страницу видео", "Open video page")) { activity.open("video", record.str("video_id"), "") }
-        add(t("Удалить", "Delete")) {
+        if (state == "running" || state == "queued") {
+            add(t("Отменить", "Cancel"), R.drawable.ic_close) { command("cancel", id) }
+        }
+        if (state == "failed" || state == "cancelled") {
+            add(t("Повторить", "Retry"), R.drawable.ic_refresh) { command("retry", id) }
+        }
+        add(t("Открыть страницу видео", "Open video page"), R.drawable.ic_player) {
+            activity.open("video", record.str("video_id"), "")
+        }
+        add(t("Удалить", "Delete"), R.drawable.ic_close, danger = true) {
             AlertDialog.Builder(activity).setMessage(t("Удалить загрузку и файлы?", "Delete this download and its files?"))
                 .setNegativeButton(t("Отмена", "Cancel"), null)
                 .setPositiveButton(t("Удалить", "Delete")) { _, _ -> command("delete", id) }.show()
         }
-        AlertDialog.Builder(activity).setTitle(record.str("title"))
-            .setItems(labels.toTypedArray()) { _, i -> actions[i]() }.show()
+        activity.choose(record.str("title"), choices)
     }
 
     private fun subtitleLinks(record: JSONObject) = record.getJSONArray("files").objects()
@@ -150,9 +160,7 @@ class DownloadsScreen(activity: MainActivity) : Screen(activity) {
 
     private fun openFile(record: JSONObject) {
         val entries = record.getJSONArray("files").objects()
-        AlertDialog.Builder(activity).setTitle(t("Файл", "File"))
-            .setItems(entries.map { it.str("name") }.toTypedArray()) { _, i -> openEntry(record, entries[i]) }
-            .show()
+        activity.choose(t("Файл", "File"), entries.map { entry -> Choice(entry.str("name")) { openEntry(record, entry) } })
     }
 
     private fun share(files: List<File>) {
@@ -211,17 +219,23 @@ class DownloadsScreen(activity: MainActivity) : Screen(activity) {
     }
 }
 
-private class DownloadRow(activity: MainActivity) : android.widget.LinearLayout(activity) {
+private class DownloadRow(activity: MainActivity) : LinearLayout(activity) {
     private val title = activity.label("", 15f, bold = true, lines = 2)
     private val status = activity.label("", 12f, MUTED, lines = 3)
-    private val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 1000 }
+    private val progress = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+        max = 1000
+        progressTintList = tint(ACCENT)
+        indeterminateTintList = tint(ACCENT)
+    }
 
     init {
         orientation = VERTICAL
-        setPadding(activity.dp(12), activity.dp(8), activity.dp(12), activity.dp(8))
-        add(title, margin = 0)
-        add(status, margin = 0)
-        add(progress, margin = 0)
+        setPadding(activity.dp(12), activity.dp(5), activity.dp(12), activity.dp(5))
+        val card = activity.column(14).apply { background = rounded(activity, SURFACE, 14) }
+        card.add(title, margin = 0)
+        card.add(status, margin = 0)
+        card.add(progress, margin = 0)
+        add(card, margin = 0)
     }
 
     fun bind(record: JSONObject) {

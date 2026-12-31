@@ -9,6 +9,10 @@ class SegmentedListViewController: UIViewController {
 
     var selected: String { keys[segments.selectedSegmentIndex] }
 
+    func showSegment(_ key: String) {
+        segments.selectedSegmentIndex = keys.firstIndex(of: key) ?? 0
+    }
+
     init(_ options: [(String, String)]) {
         keys = options.map { $0.0 }
         segments = UISegmentedControl(items: options.map { $0.1 })
@@ -58,6 +62,12 @@ final class SearchViewController: SegmentedListViewController, UISearchBarDelega
 
     required init?(coder: NSCoder) { nil }
 
+    /// A changed default filter applies until something has been searched.
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if query.isEmpty { showSegment(Settings.searchFilter) }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         search.searchBar.placeholder = t("Поиск видео и каналов", "Search videos and channels")
@@ -77,7 +87,7 @@ final class SearchViewController: SegmentedListViewController, UISearchBarDelega
             }
         }
         pending = work
-        if text.count >= 2 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work) }
+        if text.count >= 2 && Settings.suggestions { DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work) }
     }
 
     func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
@@ -176,6 +186,7 @@ final class LinkViewController: UIViewController, UITextFieldDelegate {
         view.backgroundColor = .systemBackground
         field.placeholder = "https://youtu.be/…"
         field.borderStyle = .roundedRect
+        field.heightAnchor.constraint(equalToConstant: 48).isActive = true
         field.keyboardType = .URL
         field.autocapitalizationType = .none
         field.autocorrectionType = .no
@@ -188,15 +199,14 @@ final class LinkViewController: UIViewController, UITextFieldDelegate {
         hint.textColor = .secondaryLabel
         hint.numberOfLines = 0
 
-        let paste = UIButton(type: .system)
-        paste.setTitle(t("Вставить из буфера", "Paste from clipboard"), for: .normal)
-        paste.addTarget(self, action: #selector(pasteLink), for: .touchUpInside)
-        let open = UIButton(type: .system)
-        open.setTitle(t("Открыть", "Open"), for: .normal)
-        open.titleLabel?.font = .preferredFont(forTextStyle: .headline)
-        open.addTarget(self, action: #selector(openLink), for: .touchUpInside)
+        let paste = actionButton(t("Вставить из буфера", "Paste from clipboard"), icon: "doc.on.clipboard") {
+            [weak self] _ in self?.pasteLink()
+        }
+        let open = actionButton(t("Открыть", "Open"), icon: "play.fill", primary: true) { [weak self] _ in
+            self?.openLink()
+        }
 
-        let stack = UIStackView(arrangedSubviews: [hint, field, paste, open, spinner])
+        let stack = UIStackView(arrangedSubviews: [hint, field, open, paste, spinner])
         stack.axis = .vertical
         stack.spacing = 16
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -208,11 +218,11 @@ final class LinkViewController: UIViewController, UITextFieldDelegate {
         ])
     }
 
-    @objc private func pasteLink() {
+    private func pasteLink() {
         if let text = UIPasteboard.general.string { submit(text) }
     }
 
-    @objc private func openLink() {
+    private func openLink() {
         submit(field.text ?? "")
     }
 
