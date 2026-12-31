@@ -30,7 +30,7 @@ fun t(ru: String, en: String): String = if (russian) ru else en
 
 // The iOS dark palette, so both apps look alike.
 const val BG = 0xFF000000.toInt()
-const val ACCENT = 0xFFFF9F0A.toInt()
+const val ACCENT = 0xFFF7F3E6.toInt()
 const val SURFACE = 0xFF1C1C1E.toInt()
 const val SURFACE_HIGH = 0xFF2C2C2E.toInt()
 const val SELECTED = 0xFF636366.toInt()

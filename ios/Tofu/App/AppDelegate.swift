@@ -19,7 +19,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let scene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: scene)
         window.rootViewController = root
-        window.tintColor = .systemOrange
+        window.tintColor = .tofuAccent
+        // The cream accent is unreadable on white, so the app stays dark like the Android one.
+        window.overrideUserInterfaceStyle = .dark
         window.makeKeyAndVisible()
         self.window = window
         open(options.urlContexts)

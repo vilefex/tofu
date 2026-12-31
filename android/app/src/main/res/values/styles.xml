@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="bg">#000000</color>
-    <color name="accent">#FF9F0A</color>
+    <color name="accent">#F7F3E6</color>
     <style name="Theme.Tofu" parent="android:Theme.Material.NoActionBar">
         <item name="android:colorAccent">@color/accent</item>
         <item name="android:colorPrimary">@color/bg</item>

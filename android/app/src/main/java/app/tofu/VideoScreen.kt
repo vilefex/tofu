@@ -136,13 +136,19 @@ class VideoScreen(activity: MainActivity, private val id: String) : Screen(activ
         val audio = Settings.pickAudio(streams)?.str("key")
         val quality = Settings.watchQuality
         if (quality == Settings.AUDIO) {
-            return export(title, "mode" to "adaptive", "audio_only" to true, "audio_key" to audio, ask = ask)
+            return export(
+                title, "mode" to "adaptive", "audio_only" to true, "audio_key" to audio,
+                "compatible" to true, ask = ask,
+            )
         }
         val video = if (quality == Settings.AUTO) null else Settings.pickVideo(streams, quality)
         if (video?.optBoolean("has_audio") == true) {
             export(title, "mode" to "direct", "video_key" to video.str("key"), ask = ask)
         } else {
-            export(title, "mode" to "adaptive", "video_key" to video?.str("key"), "audio_key" to audio, ask = ask)
+            export(
+                title, "mode" to "adaptive", "video_key" to video?.str("key"), "audio_key" to audio,
+                "compatible" to true, ask = ask,
+            )
         }
     }
 

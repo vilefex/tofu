@@ -63,6 +63,10 @@ final class RemoteImageView: UIImageView {
     }
 }
 
+extension UIColor {
+    static let tofuAccent = UIColor(red: 0xF7 / 255, green: 0xF3 / 255, blue: 0xE6 / 255, alpha: 1)
+}
+
 /// The standard filled or tinted iOS button with an SF Symbol.
 func actionButton(_ title: String, icon: String, primary: Bool = false, action: @escaping (UIView) -> Void) -> UIButton {
     var style: UIButton.Configuration = primary ? .filled() : .gray()
@@ -71,8 +75,8 @@ func actionButton(_ title: String, icon: String, primary: Bool = false, action: 
     style.imagePadding = 8
     style.cornerStyle = .large
     style.titleAlignment = .center
-    style.baseForegroundColor = primary ? .black : .systemOrange
-    if primary { style.baseBackgroundColor = .systemOrange }
+    style.baseForegroundColor = primary ? .black : .tofuAccent
+    if primary { style.baseBackgroundColor = .tofuAccent }
     let button = UIButton(configuration: style)
     button.heightAnchor.constraint(greaterThanOrEqualToConstant: 50).isActive = true
     button.addAction(UIAction { [weak button] _ in

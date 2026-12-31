@@ -33,18 +33,6 @@ targets:
         # External players fetch playlists from the app over loopback.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        LSApplicationQueriesSchemes:
-          - vlc-x-callback
-          - outplayer
-          - nplayer-https
-          - nplayer-http
-          - infuse
-          - senplayer
-          - open-vidhub
-          - filebox
-          - iplay
-          - svplayer
-          - tracy
         CFBundleURLTypes:
           - CFBundleURLName: app.tofu
             CFBundleURLSchemes: [tofu]

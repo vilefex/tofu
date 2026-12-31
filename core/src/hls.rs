@@ -69,6 +69,29 @@ pub fn audio_tracks<'a>(streams: &'a [Stream], preferred: Option<&str>) -> Vec<&
     out
 }
 
+/// Trims the playlist for phone players built on FFmpeg (mpv-android). They do not adapt:
+/// they open every track up front and then play the biggest one, which YouTube only offers
+/// as AV1 above 1080p, and many phones cannot decode that. Keeps the best H.264 video (if
+/// there is any) and at most two audio tracks: the preferred one and the original.
+pub fn compatible(videos: &mut Vec<&Stream>, audios: &mut Vec<&Stream>) {
+    let best = videos
+        .iter()
+        .copied()
+        .filter(|v| v.codecs.starts_with("avc1"))
+        .max_by_key(|v| (v.height, v.fps, v.bitrate));
+    // A single variant is either an explicit choice or all there is.
+    if let Some(best) = best.filter(|_| videos.len() > 1) {
+        *videos = vec![best];
+    }
+    // `audio_tracks` has already put the preferred track first.
+    let mut index = 0;
+    audios.retain(|a| {
+        index += 1;
+        index == 1 || a.audio_default
+    });
+    audios.truncate(2);
+}
+
 /// `uri(i)` must return the media playlist of `videos[i]`, then of `audios`, numbered consecutively.
 pub fn master(videos: &[&Stream], audios: &[&Stream], subtitles: &[SubtitleEntry]) -> String {
     let mut out = String::from("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n");
@@ -162,4 +185,34 @@ pub fn media(url: &str, init: ByteRange, segments: &[Segment]) -> String {
 pub fn subtitle(uri: &str, seconds: u64) -> String {
     let seconds = seconds.max(1);
     format!("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:{seconds}\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:{seconds},\n{uri}\n#EXT-X-ENDLIST\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compatible_keeps_best_h264_and_two_audios() {
+        let video = |height, codecs: &str| Stream {
+            height,
+            codecs: codecs.into(),
+            has_video: true,
+            ..Default::default()
+        };
+        let audio = |id: &str, audio_default| Stream {
+            audio_id: id.into(),
+            audio_default,
+            has_audio: true,
+            ..Default::default()
+        };
+        let v = [video(2160, "av01"), video(1080, "avc1"), video(720, "avc1")];
+        let a = [audio("ru", false), audio("de", false), audio("en", true)];
+        let (mut videos, mut audios) = (v.iter().collect(), a.iter().collect());
+        compatible(&mut videos, &mut audios);
+        assert_eq!(videos.iter().map(|v| v.height).collect::<Vec<_>>(), [1080]);
+        assert_eq!(
+            audios.iter().map(|a| a.audio_id.as_str()).collect::<Vec<_>>(),
+            ["ru", "en"]
+        );
+    }
 }

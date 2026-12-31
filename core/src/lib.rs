@@ -140,6 +140,8 @@ impl Resolver {
     fn streams(&self, id: &str) -> std::result::Result<(Value, video::Playback), (Option<Value>, String)> {
         let mut refused = None;
         let mut reason = String::new();
+        // URLs that serve the beginning of a file but not its end.
+        let mut partial = None;
         for (attempt, client) in clients::PLAYER_CLIENTS.iter().enumerate() {
             let player = match self.api.player(client, id) {
                 Ok(p) => p,
@@ -169,12 +171,27 @@ impl Resolver {
                 None => playback.hls.is_some(),
             };
             if usable {
-                return Ok((player, playback));
+                // Gated URLs answer the first bytes and then 403, which players only
+                // discover after opening. Prefer a client whose URLs reach the end.
+                let complete = playback.streams.first().is_none_or(|s| {
+                    s.size < 2
+                        || self
+                            .api
+                            .http
+                            .get_bytes_range(&s.url, client.user_agent, s.size - 2, s.size - 1)
+                            .is_ok()
+                });
+                if complete {
+                    return Ok((player, playback));
+                }
+                partial.get_or_insert((player, playback));
+                continue;
             }
             reason = "YouTube rejected the stream URLs".into();
             refused.get_or_insert(player);
         }
-        Err((refused, reason))
+        // Nothing better: partly working URLs still beat an error.
+        partial.ok_or((refused, reason))
     }
 }
 
@@ -353,12 +370,16 @@ impl Engine {
             return reply(url, self.subtitle_links(playback)?);
         }
 
-        let videos = if audio_only {
+        let mut videos = if audio_only {
             Vec::new()
         } else {
             hls::video_variants(&playback.streams, video_key)
         };
-        let audios = hls::audio_tracks(&playback.streams, audio_key);
+        let mut audios = hls::audio_tracks(&playback.streams, audio_key);
+        // Asked for by one tap playback on Android: see `hls::compatible`.
+        if req["compatible"].as_bool().unwrap_or(false) {
+            hls::compatible(&mut videos, &mut audios);
+        }
         if audios.is_empty() || (videos.is_empty() && !audio_only) {
             // Nothing to assemble a playlist from: fall back to the best single file.
             let single = playback.streams.iter().find(|s| s.has_video && s.has_audio);

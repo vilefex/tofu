@@ -43,9 +43,15 @@ enum Players {
         }
     }
 
-    static func isInstalled(_ player: ExternalPlayer) -> Bool {
-        guard let link = URL(string: player.link("http://127.0.0.1/video.m3u8", nil, "video")) else { return false }
-        return UIApplication.shared.canOpenURL(link)
+    /// Launches without asking iOS whether the player is installed: `canOpenURL` misses players
+    /// on some devices (sideloaded builds, for one). Only the result of the launch is checked.
+    private static func launch(_ player: ExternalPlayer, _ link: String, from controller: UIViewController) {
+        let failed = t("Не удалось открыть \(player.name)", "Could not open \(player.name)")
+        guard let address = URL(string: link) else { return controller.alert(failed) }
+        keepServing()
+        UIApplication.shared.open(address, options: [:]) { [weak controller] opened in
+            if !opened { controller?.alert(failed) }
+        }
     }
 
     /// Opens the default player right away; `ask` always shows the list.
@@ -55,21 +61,15 @@ enum Players {
     ) {
         let language = Locale.current.languageCode ?? "en"
         let subtitle = (subtitles.first { $0.str("lang").hasPrefix(language) } ?? subtitles.first)?.str("url")
-        if !ask, let player = all.first(where: { $0.name == Settings.player }),
-           let link = URL(string: player.link(url, subtitle, title)), UIApplication.shared.canOpenURL(link) {
-            keepServing()
-            UIApplication.shared.open(link)
+        if !ask, let player = all.first(where: { $0.name == Settings.player }) {
+            launch(player, player.link(url, subtitle, title), from: controller)
             return
         }
-        var options: [(String, () -> Void)] = []
-        for player in all {
-            guard let link = URL(string: player.link(url, subtitle, title)), UIApplication.shared.canOpenURL(link) else {
-                continue
-            }
-            options.append((player.name, {
-                keepServing()
-                UIApplication.shared.open(link)
-            }))
+        var options: [(String, () -> Void)] = all.map { player in
+            (player.name, { [weak controller] in
+                guard let controller = controller else { return }
+                launch(player, player.link(url, subtitle, title), from: controller)
+            })
         }
         options.append((t("Копировать URL", "Copy URL"), {
             keepServing()

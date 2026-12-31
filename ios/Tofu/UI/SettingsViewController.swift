@@ -83,13 +83,11 @@ final class SettingsViewController: UITableViewController {
         }
     }
 
-    /// Installed players first; the rest stay selectable but are marked.
     private func choosePlayer() {
-        let players = Players.all.filter(Players.isInstalled) + Players.all.filter { !Players.isInstalled($0) }
+        let players = Players.all
         var options: [(title: String, detail: String)] = [(title: t("Спрашивать каждый раз", "Always ask"), detail: "")]
         for player in players {
-            let detail = Players.isInstalled(player) ? "" : t("Не установлен", "Not installed")
-            options.append((title: player.name, detail: detail))
+            options.append((title: player.name, detail: ""))
         }
         let current = players.firstIndex { $0.name == Settings.player }.map { $0 + 1 } ?? 0
         let list = OptionsViewController(title: t("Плеер", "Player"), options: options, selected: current) {
