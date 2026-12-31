@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["core", "ffi"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+# Size matters more than raw CPU here: the app is network bound.
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "unwind" # the bridge turns panics into error responses
+strip = "symbols"

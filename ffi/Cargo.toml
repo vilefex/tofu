@@ -1,0 +1,16 @@
+[package]
+name = "tofu-ffi"
+description = "C ABI (iOS) and JNI (Android) bridge to tofu-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "tofu"
+crate-type = ["staticlib", "cdylib"]
+
+[dependencies]
+tofu-core = { path = "../core" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.21", default-features = false }
