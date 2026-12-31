@@ -1,67 +1,120 @@
-# Tofu
+<p align="center">
+  <img src="docs/icon.png" width="128" height="128" alt="Tofu app icon">
+</p>
 
-[Русская версия](README.ru.md)
+<h1 align="center">Tofu</h1>
 
-A small, fast YouTube client for Android and iOS: search, channels, video details, external
-players and downloads. The core and the parser are Rust; the interfaces are native Kotlin and
-Swift. No WebView, no Google API key, no account.
+<p align="center">
+  A YouTube video parser for external players, on Android and iOS.<br>
+  Find a video, pull out its streams, watch them in the player you already like.
+</p>
 
-## Features
+<p align="center">
+  <a href="https://github.com/vilefex/tofu/actions/workflows/ci.yml"><img src="https://github.com/vilefex/tofu/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+">
+  <img src="https://img.shields.io/badge/iOS-15%2B-black?logo=apple" alt="iOS 15+">
+  <img src="https://img.shields.io/badge/core-Rust-000000?logo=rust" alt="Rust core">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
 
-- Search videos, channels and playlists, with suggestions and on-demand paging.
-- Channel pages (videos, Shorts, live, playlists).
-- Link field for videos, Shorts, live streams, channels, `@handles` and playlists.
-- External players: every quality and audio track behind one local HLS URL, single streams,
-  or YouTube's own manifest. Android: mpv-android, VLC, MX Player, Just Player and anything
-  accepting `video/*`. iOS: Outplayer, VLC, nPlayer, Infuse, SenPlayer, VidHub.
-- Downloads: video, separate audio tracks, subtitles (SRT/VTT), cover, description.
-  Optional merge of video and audio into one MP4 by a built-in Rust muxer (no ffmpeg).
-- Resumable, parallel, chunked transfers.
+<p align="center">
+  <b>English</b> · <a href="README.ru.md">Русский</a>
+</p>
 
-## Install
+<p align="center">
+  <a href="#-features">Features</a> ·
+  <a href="#-how-it-works">How it works</a> ·
+  <a href="#-players">Players</a> ·
+  <a href="#-install">Install</a> ·
+  <a href="#-build-from-source">Build</a> ·
+  <a href="#-documentation">Docs</a>
+</p>
 
-Take `tofu-universal.apk` or `tofu.ipa` from the Releases page. The IPA is unsigned unless the
-repository has Apple signing secrets: sideload it with AltStore, SideStore, Sideloadly or
-TrollStore.
+---
 
-## Build
+Tofu does not play video itself. It reads YouTube, turns a page into plain stream URLs and playlists,
+and hands them over. No WebView, no Google API key, no account.
 
-    cargo test --workspace                 # core; ffmpeg enables the media tests
-    scripts/build-android.sh               # JDK 17, Android SDK + NDK 27, Gradle 8.10
-    scripts/build-ios.sh && scripts/package-ipa.sh   # macOS, Xcode, XcodeGen
+## ✨ Features
 
-## CI and signing
+| | |
+|---|---|
+| 🔎 **Search** | Videos, channels and playlists, with suggestions and paging as you scroll |
+| 🔗 **Links** | Videos, Shorts, live streams, channels, `@handles` and playlists, pasted or shared |
+| 🎞 **Streams** | Every quality and audio track behind one local HLS URL, a single stream, or YouTube's own manifest |
+| 🎬 **Players** | One tap into mpv-android, VLC, Outplayer, Infuse and others |
+| ⬇️ **Downloads** | Video, audio tracks, subtitles (SRT/VTT), cover and description; parallel and resumable |
+| 🧵 **Muxing** | Video and audio merged into one MP4 by a built-in Rust muxer, no ffmpeg |
+| 🌍 **Locale** | Russian or English interface; YouTube content language and country are configurable |
 
-`.github/workflows/ci.yml` checks the core, builds both apps and publishes them on `v*` tags.
+More detail in [FEATURES.md](docs/FEATURES.md).
 
-Android release key (required for tags; keep it, updates must use the same key):
+## 🔗 How it works
 
-    keytool -genkeypair -v -keystore tofu.jks -alias tofu -keyalg RSA -keysize 4096 -validity 10000
-    base64 -w0 tofu.jks      # secret TOFU_KEYSTORE_BASE64
+```text
+ link or search  ──▶  Rust core (parser)  ──▶  playlist on 127.0.0.1  ──▶  your player
+                        │                       or a direct URL
+                        └──▶  download manager  ──▶  files on your device
+```
 
-Also set `TOFU_KEYSTORE_PASSWORD`, `TOFU_KEY_ALIAS` and, if different, `TOFU_KEY_PASSWORD`.
+YouTube serves high qualities as separate video and audio files. Tofu reads the index of each one and
+writes an HLS master playlist over their byte ranges, so the player sees all of them at once.
 
-Optional iOS signing: `IOS_CERTIFICATE_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS_PROFILE_BASE64`,
-`IOS_SIGN_IDENTITY`, `IOS_PROFILE_NAME`, `IOS_TEAM_ID` (variable `IOS_EXPORT_METHOD`).
+## 🎬 Players
 
-## Limitations
+| Platform | Players |
+|---|---|
+| 🤖 **Android** | mpv-android · VLC · MX Player · Just Player · any app that accepts `video/*` |
+| 🍏 **iOS** | Outplayer · VLC · nPlayer · Infuse · SenPlayer · VidHub · Fileball · iPlay · SVPlayer · Tracy |
 
-- YouTube changes its private API without notice. Player identities live in one file,
-  `core/src/clients.rs`; update it when streams stop resolving.
-- YouTube may answer "Sign in to confirm you're not a bot" (common for VPN and data centre
-  addresses). Details remain visible; streams do not. Signing in is not supported.
-- Private and members-only videos are not available.
-- Merging needs MP4 video (H.264/AV1) with AAC audio; WebM tracks are saved separately.
-- Android relays media through the app by default (Settings → Compatibility), so players need
-  no special headers and expired URLs are renewed mid-playback. iOS cannot: it suspends the app.
-- The "18+" option (off by default) retries refused videos as YouTube's embedded player. Most
-  age-restricted videos still require a signed-in account, which is not supported.
-- The local playlist lives inside the app. iOS suspends it about 30 s after you switch to the
-  player: playback continues, but a rendition not loaded by then may need a re-open.
-- iOS pauses downloads in the background; interrupted ones resume when you return.
+On iOS you can also copy or share the URL. Differences between players are covered in
+[PLAYERS.md](docs/PLAYERS.md).
 
-Use Tofu only for content you are allowed to download, and respect YouTube's terms.
+## 📲 Install
 
-## Licence
+Get the files from [Releases](https://github.com/vilefex/tofu/releases) (published for every `v*` tag):
 
-MIT
+| File | How to install |
+|---|---|
+| `tofu-universal.apk` | Open it on the phone and allow installing from this source |
+| `tofu.ipa` | Sideload with AltStore, SideStore, Sideloadly or TrollStore |
+| `SHA256SUMS` | Checksums of both files |
+
+If there is no release yet, [build from source](#-build-from-source) or take the artifacts of a
+[CI run](https://github.com/vilefex/tofu/actions).
+
+> The IPA is **unsigned** unless the repository has Apple signing secrets.
+
+## 🛠 Build from source
+
+Requires [rustup](https://rustup.rs). Android needs JDK 17, the Android SDK with NDK 27 and Gradle 8.10;
+iOS needs macOS, Xcode and XcodeGen.
+
+```bash
+cargo test --workspace                            # core, on any OS
+scripts/build-android.sh                          # dist/tofu-universal.apk
+scripts/build-ios.sh && scripts/package-ipa.sh    # dist/tofu.ipa
+```
+
+Signing keys and releases are described in [BUILDING.md](docs/BUILDING.md).
+
+## 📚 Documentation
+
+| Document | About |
+|---|---|
+| [Features](docs/FEATURES.md) | Search, links, watching, downloads, settings |
+| [Players](docs/PLAYERS.md) | Supported players and playback modes |
+| [Architecture](docs/ARCHITECTURE.md) | Core modules, the bridge and its API |
+| [Building](docs/BUILDING.md) | Local builds, CI, signing, releases |
+| [Troubleshooting](docs/TROUBLESHOOTING.md) | Known limitations and what to do about them |
+
+## 🤝 Feedback
+
+Found a bug? [Open an issue](https://github.com/vilefex/tofu/issues/new).
+
+## ⚖️ License and disclaimer
+
+[MIT](LICENSE) © 2026 vilefex.
+
+Tofu is an independent project, not affiliated with YouTube or Google. Download only what you have the
+right to, and respect YouTube's terms.

@@ -1,6 +1,6 @@
 [package]
 name = "tofu-core"
-description = "Tofu core: YouTube InnerTube client, parsers, stream export and download manager"
+description = "Tofu core: YouTube video parser, stream export for external players and download manager"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

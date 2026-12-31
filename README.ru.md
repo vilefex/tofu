@@ -1,69 +1,104 @@
-# Tofu
+<p align="center">
+  <img src="docs/icon.png" width="128" height="128" alt="Иконка Tofu">
+</p>
 
-[English version](README.md)
+<h1 align="center">Tofu</h1>
 
-Компактный и быстрый клиент YouTube для Android и iOS: поиск, каналы, информация о видео,
-внешние плееры и загрузки. Ядро и парсер написаны на Rust, интерфейсы нативные (Kotlin и Swift).
-Без WebView, ключей Google API и аккаунта.
+<p align="center">
+  Парсер видео YouTube для внешних плееров на Android и iOS.<br>
+  Находит ролик, достаёт из него потоки и отдаёт их в плеер, который вам по душе.
+</p>
 
-## Возможности
+<p align="center">
+  <a href="https://github.com/vilefex/tofu/actions/workflows/ci.yml"><img src="https://github.com/vilefex/tofu/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+">
+  <img src="https://img.shields.io/badge/iOS-15%2B-black?logo=apple" alt="iOS 15+">
+  <img src="https://img.shields.io/badge/core-Rust-000000?logo=rust" alt="Ядро на Rust">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="Лицензия MIT"></a>
+</p>
 
-- Поиск видео, каналов и плейлистов с подсказками; страницы подгружаются по мере прокрутки.
-- Каналы: видео, Shorts, трансляции, плейлисты.
-- Поле для ссылки: видео, Shorts, трансляции, каналы, `@handle`, плейлисты.
-- Внешние плееры: все качества и аудиодорожки одной локальной HLS-ссылкой, отдельный поток
-  или манифест YouTube. Android: mpv-android, VLC, MX Player, Just Player и любые плееры с
-  `video/*`. iOS: Outplayer, VLC, nPlayer, Infuse, SenPlayer, VidHub.
-- Загрузки: видео, отдельные аудиодорожки, субтитры (SRT/VTT), обложка, описание. Склейка видео
-  и звука в один MP4 встроенным муксером на Rust (без ffmpeg).
-- Параллельная загрузка частями с докачкой.
+<p align="center">
+  <a href="README.md">English</a> · <b>Русский</b>
+</p>
 
-## Установка
+<p align="center">
+  <a href="#-возможности">Возможности</a> ·
+  <a href="#-как-это-работает">Как это работает</a> ·
+  <a href="#-плееры">Плееры</a> ·
+  <a href="#-установка">Установка</a> ·
+  <a href="#-сборка-из-исходников">Сборка</a> ·
+  <a href="#-документация">Документация</a>
+</p>
 
-Скачайте `tofu-universal.apk` или `tofu.ipa` из раздела Releases. Без секретов подписи Apple
-IPA не подписан: установите его через AltStore, SideStore, Sideloadly или TrollStore.
+---
 
-## Сборка
+Своего плеера в Tofu нет. Приложение разбирает страницы YouTube, превращает их в обычные ссылки на
+потоки и плейлисты и передаёт дальше. Без WebView, ключей Google API и аккаунта.
 
-    cargo test --workspace                 # ядро; с ffmpeg запускаются и медиатесты
-    scripts/build-android.sh               # JDK 17, Android SDK + NDK 27, Gradle 8.10
-    scripts/build-ios.sh && scripts/package-ipa.sh   # macOS, Xcode, XcodeGen
+## ✨ Возможности
 
-## CI и подпись
+| | |
+|---|---|
+| 🔎 **Поиск** | Видео, каналы и плейлисты с подсказками и подгрузкой при прокрутке |
+| 🔗 **Ссылки** | Видео, Shorts, трансляции, каналы, `@handle` и плейлисты: вставить или «поделиться» |
+| 🎞 **Потоки** | Все качества и аудиодорожки одной локальной HLS-ссылкой, отдельный поток или манифест YouTube |
+| 🎬 **Плееры** | В одно касание в mpv-android, VLC, Outplayer, Infuse и другие |
+| ⬇️ **Загрузки** | Видео, аудиодорожки, субтитры (SRT/VTT), обложка и описание; параллельно и с докачкой |
+| 🧵 **Склейка** | Видео и звук в один MP4 встроенным муксером на Rust, без ffmpeg |
+| 🌍 **Язык** | Интерфейс на русском или английском; язык и страна контента настраиваются |
 
-`.github/workflows/ci.yml` проверяет ядро, собирает оба приложения и публикует их по тегам `v*`.
+## 🔗 Как это работает
 
-Ключ подписи Android (обязателен для тегов; сохраните его, обновления подписываются тем же):
+```text
+ ссылка или поиск  ──▶  ядро на Rust (парсер)  ──▶  плейлист на 127.0.0.1  ──▶  ваш плеер
+                          │                          или прямая ссылка
+                          └──▶  менеджер загрузок  ──▶  файлы на устройстве
+```
 
-    keytool -genkeypair -v -keystore tofu.jks -alias tofu -keyalg RSA -keysize 4096 -validity 10000
-    base64 -w0 tofu.jks      # секрет TOFU_KEYSTORE_BASE64
+Высокие качества YouTube отдаёт раздельно: видео одним файлом, звук другим. Tofu читает индекс каждого
+и собирает HLS-плейлист из диапазонов байтов, поэтому плеер видит всё сразу.
 
-Ещё нужны `TOFU_KEYSTORE_PASSWORD`, `TOFU_KEY_ALIAS` и, если отличается, `TOFU_KEY_PASSWORD`.
+## 🎬 Плееры
 
-Подпись iOS (по желанию): `IOS_CERTIFICATE_BASE64`, `IOS_CERTIFICATE_PASSWORD`,
-`IOS_PROFILE_BASE64`, `IOS_SIGN_IDENTITY`, `IOS_PROFILE_NAME`, `IOS_TEAM_ID`
-(переменная `IOS_EXPORT_METHOD`).
+| Платформа | Плееры |
+|---|---|
+| 🤖 **Android** | mpv-android · VLC · MX Player · Just Player · любые приложения, принимающие `video/*` |
+| 🍏 **iOS** | Outplayer · VLC · nPlayer · Infuse · SenPlayer · VidHub · Fileball · iPlay · SVPlayer · Tracy |
 
-## Ограничения
+На iOS ссылку можно также скопировать или отправить через «Поделиться».
 
-- YouTube меняет закрытый API без предупреждения. Идентификаторы клиентов собраны в одном файле
-  `core/src/clients.rs`: его и нужно обновлять, если потоки перестали открываться.
-- YouTube может ответить «подтвердите, что вы не бот» (часто при VPN и с адресов дата-центров).
-  Информация о видео остаётся доступной, потоки нет. Вход в аккаунт не поддерживается.
-- Приватные видео и видео для спонсоров недоступны.
-- Android по умолчанию пропускает поток через приложение (Настройки → Совместимость): плеерам не
-  нужны особые заголовки, а устаревшие ссылки обновляются на ходу. iOS так не умеет: она усыпляет
-  приложение.
-- Опция «18+» (по умолчанию выключена) повторяет запрос от имени встроенного плеера YouTube.
-  Большинству видео с возрастным ограничением всё равно нужен вход в аккаунт, а его нет.
-- Склейка работает для MP4-видео (H.264/AV1) с AAC; дорожки WebM сохраняются отдельно.
-- Локальный плейлист живёт внутри приложения. iOS усыпляет его примерно через 30 секунд после
-  перехода в плеер: воспроизведение продолжается, но дорожку, не загруженную к этому моменту,
-  возможно, придётся открыть заново.
-- iOS приостанавливает загрузки в фоне; прерванные продолжаются после возвращения в приложение.
+## 📲 Установка
 
-Скачивайте только то, на что у вас есть права, и соблюдайте правила YouTube.
+Файлы лежат в [релизах](https://github.com/vilefex/tofu/releases) (выходят по каждому тегу `v*`):
 
-## Лицензия
+| Файл | Как установить |
+|---|---|
+| `tofu-universal.apk` | Откройте на телефоне и разрешите установку из этого источника |
+| `tofu.ipa` | Через AltStore, SideStore, Sideloadly или TrollStore |
+| `SHA256SUMS` | Контрольные суммы обоих файлов |
 
-MIT
+Если релиза ещё нет, [соберите из исходников](#-сборка-из-исходников) или возьмите артефакты из
+[запуска CI](https://github.com/vilefex/tofu/actions).
+
+> Без секретов подписи Apple IPA **не подписан**.
+
+## 🛠 Сборка из исходников
+
+Нужен [rustup](https://rustup.rs). Для Android: JDK 17, Android SDK с NDK 27 и Gradle 8.10.
+Для iOS: macOS, Xcode и XcodeGen.
+
+```bash
+cargo test --workspace                            # ядро, на любой ОС
+scripts/build-android.sh                          # dist/tofu-universal.apk
+scripts/build-ios.sh && scripts/package-ipa.sh    # dist/tofu.ipa
+```
+
+## 📚 Документация (на английском)
+
+[Возможности](docs/FEATURES.md) · [Плееры](docs/PLAYERS.md) · [Архитектура](docs/ARCHITECTURE.md) ·
+[Сборка и релизы](docs/BUILDING.md) · [Решение проблем](docs/TROUBLESHOOTING.md)
+
+## ⚖️ Лицензия
+
+[MIT](LICENSE) © 2026 vilefex. Tofu — независимый проект, не связанный с YouTube и Google. Скачивайте
+только то, на что у вас есть права, и соблюдайте правила YouTube.
